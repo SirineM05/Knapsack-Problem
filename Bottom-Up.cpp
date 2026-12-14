@@ -53,7 +53,6 @@ public:
         long long W = inst_.capacity;
         size_t cap_size = static_cast<size_t>(W);
 
-        // بناء الجدول من الأسفل إلى الأعلى
         std::vector<std::vector<long long>> dp(n + 1, std::vector<long long>(cap_size + 1, 0));
 
         for (int i = 1; i <= n; ++i) {
@@ -70,7 +69,7 @@ public:
             }
         }
 
-        // التتبع العكسي لاستخراج العناصر المختارة والوزن الكلي
+        // 
         std::vector<int> chosen;
         long long rem_cap = W;
         long long used_weight = 0;
@@ -233,7 +232,7 @@ static std::vector<Instance> load_dataset_folder(const std::string& folder) {
 }
 
 int main() {
-    // ملاحظة مهمة: تأكدي من وضع مجلد البيانات في نفس مسار التشغيل أو تعديل المسار هنا
+
     std::string dataset_root = "."; 
     std::vector<std::string> subfolders = list_subfolders(dataset_root);
     if (subfolders.empty()) {
