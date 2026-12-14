@@ -56,7 +56,7 @@ public:
 
         std::vector<Item> sorted_items = inst_.items;
 
-        // الترتيب التنازلي حسب نسبة الربح إلى الوزن (profit / weight)
+        
         std::sort(sorted_items.begin(), sorted_items.end(), [](const Item& a, const Item& b) {
             double r1 = (a.weight > 0) ? (static_cast<double>(a.profit) / a.weight) : 0.0;
             double r2 = (b.weight > 0) ? (static_cast<double>(b.profit) / b.weight) : 0.0;
@@ -70,13 +70,13 @@ public:
 
         for (size_t i = 0; i < sorted_items.size() && rem_cap > 0; ++i) {
             if (sorted_items[i].weight <= rem_cap) {
-                // أخذ العنصر كاملاً
+                
                 rem_cap -= sorted_items[i].weight;
                 used_weight += sorted_items[i].weight;
                 total_profit += sorted_items[i].profit;
                 chosen.push_back({sorted_items[i].index, 1.0});
             } else {
-                // أخذ كسر من العنصر لملء السعة المتبقية
+                
                 double frac = static_cast<double>(rem_cap) / sorted_items[i].weight;
                 total_profit += sorted_items[i].profit * frac;
                 used_weight += rem_cap;
@@ -283,3 +283,4 @@ int main() {
     std::cout << "\nFinished Task 3 (Fractional Knapsack). Saved to results_task3_fractional_greedy1.csv\n";
     return 0;
 }
+
