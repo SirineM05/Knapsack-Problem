@@ -44,23 +44,18 @@ struct FractionalResult {
     FractionalResult() : max_profit(0.0), total_weight(0.0), elapsed_us(0.0) {}
 };
 
-// ============================================================================
-// Task 3 (Algorithm 6): Fractional Knapsack (Greedy - Ratio Profit/Weight)
-// ============================================================================
-class FractionalKnapsackSolver {
+class FractionalKnapsackStrategy1Solver {
 public:
-    explicit FractionalKnapsackSolver(const Instance& inst) : inst_(inst) {}
+    explicit FractionalKnapsackStrategy1Solver(const Instance& inst) : inst_(inst) {}
 
     FractionalResult solve() {
         auto start = Clock::now();
 
         std::vector<Item> sorted_items = inst_.items;
 
-        
         std::sort(sorted_items.begin(), sorted_items.end(), [](const Item& a, const Item& b) {
-            double r1 = (a.weight > 0) ? (static_cast<double>(a.profit) / a.weight) : 0.0;
-            double r2 = (b.weight > 0) ? (static_cast<double>(b.profit) / b.weight) : 0.0;
-            return r1 > r2;
+            if (a.profit != b.profit) return a.profit > b.profit;
+            return a.weight < b.weight;
         });
 
         double total_profit = 0.0;
@@ -70,13 +65,11 @@ public:
 
         for (size_t i = 0; i < sorted_items.size() && rem_cap > 0; ++i) {
             if (sorted_items[i].weight <= rem_cap) {
-                
                 rem_cap -= sorted_items[i].weight;
                 used_weight += sorted_items[i].weight;
                 total_profit += sorted_items[i].profit;
                 chosen.push_back({sorted_items[i].index, 1.0});
             } else {
-                
                 double frac = static_cast<double>(rem_cap) / sorted_items[i].weight;
                 total_profit += sorted_items[i].profit * frac;
                 used_weight += rem_cap;
@@ -99,9 +92,6 @@ private:
     const Instance& inst_;
 };
 
-// ============================================================================
-// <dirent.h> Folder & CSV Helpers
-// ============================================================================
 static std::string trim(const std::string& s) {
     size_t b = s.find_first_not_of(" \t\r\n");
     if (b == std::string::npos) return "";
@@ -214,7 +204,7 @@ static std::vector<Instance> load_dataset_folder(const std::string& folder) {
         std::vector<std::string> cols = split_csv_line(line);
         if (cols.size() < 4) continue;
 
-        std::unordered_map<std::string, Instance>::iterator it = inst_map.find(cols[0]);
+        auto it = inst_map.find(cols[0]);
         if (it != inst_map.end()) {
             Item item;
             item.index = std::stoi(cols[1]);
@@ -249,12 +239,12 @@ int main() {
         std::vector<Instance> instances = load_dataset_folder(subfolders[s]);
         if (instances.empty()) continue;
 
-        std::cout << "=== [Task 3 Fractional Knapsack] Folder: " << get_basename(subfolders[s])
+        std::cout << "=== [Algorithm 6: Fractional Strategy 1 - Highest Value] Folder: " << get_basename(subfolders[s])
                   << " (" << instances.size() << " instances) ===\n";
 
         for (size_t i = 0; i < instances.size(); ++i) {
             const Instance& inst = instances[i];
-            FractionalKnapsackSolver solver(inst);
+            FractionalKnapsackStrategy1Solver solver(inst);
             FractionalResult res = solver.solve();
 
             if (i < 3) {
@@ -280,7 +270,6 @@ int main() {
         }
     }
 
-    std::cout << "\nFinished Task 3 (Fractional Knapsack). Saved to results_task3_fractional_greedy1.csv\n";
+    std::cout << "\nFinished Algorithm 6 (Strategy 1: Highest Value First). Saved to results_task3_fractional_greedy1.csv\n";
     return 0;
 }
-
