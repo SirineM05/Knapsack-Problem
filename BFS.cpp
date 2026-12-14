@@ -34,12 +34,18 @@ struct BfsResult {
     long long max_profit;
     long long total_weight;
     std::vector<int> selected_item_indices;
-    double elapsed_us;
+    double elapsed_ms;
     size_t nodes_generated;
     bool capped;
+    bool timed_out;
 
     BfsResult()
-        : max_profit(0), total_weight(0), elapsed_us(0.0), nodes_generated(0), capped(false) {}
+        : max_profit(0),
+          total_weight(0),
+          elapsed_ms(0.0),
+          nodes_generated(0),
+          capped(false),
+          timed_out(false) {}
 };
 
 struct BfsNode {
@@ -53,7 +59,7 @@ struct BfsNode {
 // ============================================================================
 // Task 1.B: Iterative Breadth-First Search (BFS)
 // ============================================================================
-BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes) {
+BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes, double timeout_seconds) {
     auto start = Clock::now();
 
     BfsResult res;
@@ -73,8 +79,9 @@ BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes) {
     long long best_profit = 0;
     long long best_weight = 0;
     int best_node_idx = 0;
+    size_t pop_counter = 0;
 
-    while (!q.empty()) {
+    while (!q.empty() && !res.timed_out) {
         if (nodes.size() >= max_nodes) {
             res.capped = true;
             break;
@@ -82,6 +89,14 @@ BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes) {
 
         size_t level_size = q.size();
         for (size_t i = 0; i < level_size; ++i) {
+            if (++pop_counter % 4096 == 0) {
+                double elapsed_sec = std::chrono::duration<double>(Clock::now() - start).count();
+                if (elapsed_sec >= timeout_seconds) {
+                    res.timed_out = true;
+                    break;
+                }
+            }
+
             int curr_idx = q.front();
             q.pop();
 
@@ -133,6 +148,14 @@ BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes) {
         }
     }
 
+    auto end = Clock::now();
+    res.nodes_generated = nodes.size();
+
+    if (res.timed_out) {
+        res.elapsed_ms = -1.0;
+        return res;
+    }
+
     std::vector<int> chosen;
     int walk = best_node_idx;
     while (walk > 0) {
@@ -144,12 +167,10 @@ BfsResult solve_bfs_iterative(const Instance& inst, size_t max_nodes) {
     }
     std::reverse(chosen.begin(), chosen.end());
 
-    auto end = Clock::now();
-    res.elapsed_us = std::chrono::duration<double, std::micro>(end - start).count();
+    res.elapsed_ms = std::chrono::duration<double, std::milli>(end - start).count();
     res.max_profit = best_profit;
     res.total_weight = best_weight;
     res.selected_item_indices = chosen;
-    res.nodes_generated = nodes.size();
     return res;
 }
 
@@ -296,9 +317,10 @@ int main() {
     }
 
     std::ofstream csv_out("results_task1b_bfs.csv");
-    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,nodes_generated,time_us,capped,selected_items\n";
+    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,nodes_generated,time_ms,capped,selected_items\n";
 
     const size_t MAX_BFS_NODES = 10000000ULL;
+    const double TIMEOUT_SEC = 5.0;
 
     for (size_t s = 0; s < subfolders.size(); ++s) {
         std::vector<Instance> instances = load_dataset_folder(subfolders[s]);
@@ -309,35 +331,45 @@ int main() {
 
         for (size_t i = 0; i < instances.size(); ++i) {
             const Instance& inst = instances[i];
-            BfsResult res = solve_bfs_iterative(inst, MAX_BFS_NODES);
+            BfsResult res = solve_bfs_iterative(inst, MAX_BFS_NODES, TIMEOUT_SEC);
 
             if (i < 3) {
-                std::cout << "  " << inst.instance_id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> "
-                          << "profit=" << res.max_profit
-                          << ", weight=" << res.total_weight
-                          << ", nodes=" << res.nodes_generated
-                          << ", time=" << res.elapsed_us << " us"
-                          << (res.capped ? " [CAPPED]" : "") << "\n";
+                std::cout << "  " << inst.instance_id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> ";
+                if (res.timed_out) {
+                    std::cout << "TIMEOUT (nodes=" << res.nodes_generated << ")\n";
+                } else {
+                    std::cout << "profit=" << res.max_profit
+                              << ", weight=" << res.total_weight
+                              << ", nodes=" << res.nodes_generated
+                              << ", time=" << res.elapsed_ms << " ms"
+                              << (res.capped ? " [CAPPED]" : "") << "\n";
+                }
             }
 
             csv_out << get_basename(subfolders[s]) << ","
                     << inst.instance_id << ","
                     << inst.family << ","
                     << inst.n << ","
-                    << inst.capacity << ","
-                    << res.max_profit << ","
-                    << res.total_weight << ","
-                    << res.nodes_generated << ","
-                    << res.elapsed_us << ","
-                    << (res.capped ? 1 : 0) << ",\"";
-            for (size_t k = 0; k < res.selected_item_indices.size(); ++k) {
-                if (k > 0) csv_out << ";";
-                csv_out << res.selected_item_indices[k];
+                    << inst.capacity << ",";
+
+            if (res.timed_out) {
+                csv_out << "TIMEOUT,TIMEOUT," << res.nodes_generated << ",TIMEOUT,0,\"TIMEOUT\"\n";
+            } else {
+                csv_out << res.max_profit << ","
+                        << res.total_weight << ","
+                        << res.nodes_generated << ","
+                        << res.elapsed_ms << ","
+                        << (res.capped ? 1 : 0) << ",\"";
+                for (size_t k = 0; k < res.selected_item_indices.size(); ++k) {
+                    if (k > 0) csv_out << ";";
+                    csv_out << res.selected_item_indices[k];
+                }
+                csv_out << "\"\n";
             }
-            csv_out << "\"\n";
         }
     }
 
     std::cout << "\nFinished Task 1.B (BFS). Saved to results_task1b_bfs.csv\n";
     return 0;
 }
+
