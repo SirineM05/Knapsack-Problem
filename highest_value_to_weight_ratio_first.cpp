@@ -3,6 +3,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -30,32 +31,33 @@ struct Instance {
     Instance() : n(0), replicate(0), capacity(0) {}
 };
 
-struct DpResult {
-    long long max_profit;
-    long long total_weight;
-    std::vector<int> selected_item_indices;
-    double elapsed_us;
-    bool skipped_mem_cap;
+struct SelectedFraction {
+    int index;
+    double fraction;
+};
 
-    DpResult() : max_profit(0), total_weight(0), elapsed_us(0.0), skipped_mem_cap(false) {}
+struct FractionalResult {
+    double max_profit;
+    double total_weight;
+    std::vector<SelectedFraction> selected_items;
+    double elapsed_ms;
+
+    FractionalResult() : max_profit(0.0), total_weight(0.0), elapsed_ms(0.0) {}
 };
 
 // ============================================================================
-// Task 2.B (variante heuristique): Highest Value-to-Weight Ratio First (HVWF)
+// Fractional Knapsack - Strategy 3: Highest Value-to-Weight Ratio First
 // ============================================================================
-class HighestRatioFirstSolver {
+class FractionalKnapsackStrategy3Solver {
 public:
-    explicit HighestRatioFirstSolver(const Instance& inst) : inst_(inst) {}
+    explicit FractionalKnapsackStrategy3Solver(const Instance& inst) : inst_(inst) {}
 
-    DpResult solve() {
+    FractionalResult solve() {
         auto start = Clock::now();
 
-        int n = inst_.n;
-        long long W = inst_.capacity;
+        std::vector<Item> sorted_items = inst_.items;
 
-        std::vector<Item> sorted = inst_.items;
-
-        std::sort(sorted.begin(), sorted.end(),
+        std::sort(sorted_items.begin(), sorted_items.end(),
                   [](const Item& a, const Item& b) {
                       if (a.weight == 0 && b.weight != 0) return true;
                       if (a.weight != 0 && b.weight == 0) return false;
@@ -69,28 +71,41 @@ public:
                       return a.profit > b.profit;
                   });
 
-        std::vector<int> chosen;
-        long long used_weight = 0;
-        long long total_profit = 0;
+        double total_profit = 0.0;
+        double used_weight = 0.0;
+        long long rem_cap = inst_.capacity;
+        std::vector<SelectedFraction> chosen;
 
-        for (int i = 0; i < n; ++i) {
-            const Item& it = sorted[i];
-            if (it.weight <= W - used_weight) {
-                used_weight += it.weight;
-                total_profit += it.profit;
-                chosen.push_back(it.index);
+        for (size_t i = 0; i < sorted_items.size() && rem_cap > 0; ++i) {
+            if (sorted_items[i].weight <= 0) {
+                if (sorted_items[i].profit > 0) {
+                    total_profit += static_cast<double>(sorted_items[i].profit);
+                    chosen.push_back({sorted_items[i].index, 1.0});
+                }
+                continue;
+            }
+
+            if (sorted_items[i].weight <= rem_cap) {
+                rem_cap -= sorted_items[i].weight;
+                used_weight += static_cast<double>(sorted_items[i].weight);
+                total_profit += static_cast<double>(sorted_items[i].profit);
+                chosen.push_back({sorted_items[i].index, 1.0});
+            } else {
+                double frac = static_cast<double>(rem_cap) / static_cast<double>(sorted_items[i].weight);
+                total_profit += static_cast<double>(sorted_items[i].profit) * frac;
+                used_weight += static_cast<double>(rem_cap);
+                chosen.push_back({sorted_items[i].index, frac});
+                rem_cap = 0;
             }
         }
 
-        std::sort(chosen.begin(), chosen.end());
-
         auto end = Clock::now();
 
-        DpResult res;
+        FractionalResult res;
         res.max_profit = total_profit;
         res.total_weight = used_weight;
-        res.selected_item_indices = chosen;
-        res.elapsed_us = std::chrono::duration<double, std::micro>(end - start).count();
+        res.selected_items = chosen;
+        res.elapsed_ms = std::chrono::duration<double, std::milli>(end - start).count();
         return res;
     }
 
@@ -242,7 +257,6 @@ static std::vector<Instance> load_dataset_folder(const std::string& folder) {
 }
 
 int main() {
-
     std::string exe_dir = get_exe_dir();
     std::string dataset_root = exe_dir + "/knapsack_dataset_students";
     if (list_subfolders(dataset_root).empty()) {
@@ -251,36 +265,42 @@ int main() {
     if (list_subfolders(dataset_root).empty()) {
         dataset_root = "knapsack_dataset_students";
     }
+    if (list_subfolders(dataset_root).empty()) {
+        dataset_root = ".";
+    }
 
     std::vector<std::string> subfolders = list_subfolders(dataset_root);
     if (subfolders.empty()) {
-        std::cerr << "Error: Cannot find subfolders in '" << dataset_root
+        std::cerr << "Error: Cannot find dataset subfolders in '" << dataset_root
                   << "'. Check the dataset location.\n";
         return 1;
     }
 
-    std::ofstream csv_out("results_task2b_highest_ratio_first.csv");
-    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,time_us,skipped_mem_cap,selected_items\n";
+    std::ofstream csv_out("results_task3_fractional_greedy3.csv");
+    if (!csv_out.is_open()) {
+        std::cerr << "Error: Could not open 'results_task3_fractional_greedy3.csv' for writing.\n";
+        return 1;
+    }
+
+    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,time_ms,selected_items\n";
 
     for (size_t s = 0; s < subfolders.size(); ++s) {
         std::vector<Instance> instances = load_dataset_folder(subfolders[s]);
         if (instances.empty()) continue;
 
-        std::cout << "=== [Task 2.B HVWF Heuristic] Folder: " << get_basename(subfolders[s])
+        std::cout << "=== [Algorithm 8: Fractional Strategy 3 - Highest Ratio] Folder: " << get_basename(subfolders[s])
                   << " (" << instances.size() << " instances) ===\n";
 
         for (size_t i = 0; i < instances.size(); ++i) {
             const Instance& inst = instances[i];
-            DpResult res;
-
-            HighestRatioFirstSolver solver(inst);
-            res = solver.solve();
+            FractionalKnapsackStrategy3Solver solver(inst);
+            FractionalResult res = solver.solve();
 
             if (i < 3) {
                 std::cout << "  " << inst.instance_id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> "
-                          << "profit=" << res.max_profit
+                          << "profit=" << std::fixed << std::setprecision(2) << res.max_profit
                           << ", weight=" << res.total_weight
-                          << ", time=" << res.elapsed_us << " us\n";
+                          << ", time=" << std::setprecision(6) << res.elapsed_ms << " ms\n";
             }
 
             csv_out << get_basename(subfolders[s]) << ","
@@ -288,18 +308,19 @@ int main() {
                     << inst.family << ","
                     << inst.n << ","
                     << inst.capacity << ","
-                    << res.max_profit << ","
-                    << res.total_weight << ","
-                    << res.elapsed_us << ","
-                    << (res.skipped_mem_cap ? 1 : 0) << ",\"";
-            for (size_t k = 0; k < res.selected_item_indices.size(); ++k) {
+                    << std::fixed << std::setprecision(4) << res.max_profit << ","
+                    << std::fixed << std::setprecision(4) << res.total_weight << ","
+                    << std::fixed << std::setprecision(6) << res.elapsed_ms << ",\"";
+            for (size_t k = 0; k < res.selected_items.size(); ++k) {
                 if (k > 0) csv_out << ";";
-                csv_out << res.selected_item_indices[k];
+                csv_out << res.selected_items[k].index << ":"
+                        << std::fixed << std::setprecision(6) << res.selected_items[k].fraction;
             }
             csv_out << "\"\n";
         }
     }
 
-    std::cout << "\nFinished Task 2.B (Highest Ratio First). Saved to results_task2b_highest_ratio_first.csv\n";
+    csv_out.close();
+    std::cout << "\nFinished Algorithm 8 (Strategy 3: Highest Value-to-Weight Ratio First). Saved to results_task3_fractional_greedy3.csv\n";
     return 0;
 }
