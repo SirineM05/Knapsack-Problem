@@ -55,7 +55,7 @@ public:
 
         std::vector<Item> sorted = inst_.items;
 
-        // Tri par poids croissant ; à poids égal, profit décroissant
+        // Tri par poids croissant ; Ã  poids Ã©gal, profit dÃ©croissant
         std::sort(sorted.begin(), sorted.end(),
                   [](const Item& a, const Item& b) {
                       if (a.weight != b.weight) return a.weight < b.weight;
