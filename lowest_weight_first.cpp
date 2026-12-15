@@ -3,13 +3,13 @@
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <unordered_map>
 #include <vector>
-#include <windows.h>
 
 using Clock = std::chrono::high_resolution_clock;
 
@@ -30,79 +30,76 @@ struct Instance {
     Instance() : n(0), replicate(0), capacity(0) {}
 };
 
-struct DpResult {
-    long long max_profit;
-    long long total_weight;
-    std::vector<int> selected_item_indices;
-    double elapsed_us;
-    bool skipped_mem_cap;
-
-    DpResult() : max_profit(0), total_weight(0), elapsed_us(0.0), skipped_mem_cap(false) {}
+struct SelectedFraction {
+    int index;
+    double fraction;
 };
 
-// ============================================================================
-// Task 2.B (variante heuristique): Lowest Weight First (LWF)
-// ============================================================================
-class LowestWeightFirstSolver {
-public:
-    explicit LowestWeightFirstSolver(const Instance& inst) : inst_(inst) {}
+struct FractionalResult {
+    double max_profit;
+    double total_weight;
+    std::vector<SelectedFraction> selected_items;
+    double elapsed_ms;
 
-    DpResult solve() {
+    FractionalResult() : max_profit(0.0), total_weight(0.0), elapsed_ms(0.0) {}
+};
+
+class FractionalKnapsackStrategy2Solver {
+public:
+    explicit FractionalKnapsackStrategy2Solver(const Instance& inst) : inst_(inst) {}
+
+    FractionalResult solve() {
         auto start = Clock::now();
 
-        int n = inst_.n;
-        long long W = inst_.capacity;
+        std::vector<Item> sorted_items = inst_.items;
 
-        std::vector<Item> sorted = inst_.items;
+        // Strategy 2: Lowest Weight First (tie-breaker: highest profit first)
+        std::sort(sorted_items.begin(), sorted_items.end(), [](const Item& a, const Item& b) {
+            if (a.weight != b.weight) return a.weight < b.weight;
+            return a.profit > b.profit;
+        });
 
-        // Tri par poids croissant ; à poids égal, profit décroissant
-        std::sort(sorted.begin(), sorted.end(),
-                  [](const Item& a, const Item& b) {
-                      if (a.weight != b.weight) return a.weight < b.weight;
-                      return a.profit > b.profit;
-                  });
+        double total_profit = 0.0;
+        double used_weight = 0.0;
+        long long rem_cap = inst_.capacity;
+        std::vector<SelectedFraction> chosen;
 
-        std::vector<int> chosen;
-        long long used_weight = 0;
-        long long total_profit = 0;
+        for (size_t i = 0; i < sorted_items.size() && rem_cap > 0; ++i) {
+            if (sorted_items[i].weight <= 0) {
+                if (sorted_items[i].profit > 0) {
+                    total_profit += static_cast<double>(sorted_items[i].profit);
+                    chosen.push_back({sorted_items[i].index, 1.0});
+                }
+                continue;
+            }
 
-        for (int i = 0; i < n; ++i) {
-            const Item& it = sorted[i];
-            if (it.weight <= W - used_weight) {
-                used_weight += it.weight;
-                total_profit += it.profit;
-                chosen.push_back(it.index);
+            if (sorted_items[i].weight <= rem_cap) {
+                rem_cap -= sorted_items[i].weight;
+                used_weight += static_cast<double>(sorted_items[i].weight);
+                total_profit += static_cast<double>(sorted_items[i].profit);
+                chosen.push_back({sorted_items[i].index, 1.0});
+            } else {
+                double frac = static_cast<double>(rem_cap) / static_cast<double>(sorted_items[i].weight);
+                total_profit += static_cast<double>(sorted_items[i].profit) * frac;
+                used_weight += static_cast<double>(rem_cap);
+                chosen.push_back({sorted_items[i].index, frac});
+                rem_cap = 0;
             }
         }
 
-        std::sort(chosen.begin(), chosen.end());
-
         auto end = Clock::now();
 
-        DpResult res;
+        FractionalResult res;
         res.max_profit = total_profit;
         res.total_weight = used_weight;
-        res.selected_item_indices = chosen;
-        res.elapsed_us = std::chrono::duration<double, std::micro>(end - start).count();
+        res.selected_items = chosen;
+        res.elapsed_ms = std::chrono::duration<double, std::milli>(end - start).count();
         return res;
     }
 
 private:
     const Instance& inst_;
 };
-
-// ============================================================================
-// Helpers
-// ============================================================================
-static std::string get_exe_dir() {
-    char buffer[MAX_PATH];
-    DWORD len = GetModuleFileNameA(NULL, buffer, MAX_PATH);
-    if (len == 0) return ".";
-    std::string path(buffer, len);
-    size_t pos = path.find_last_of("\\/");
-    if (pos == std::string::npos) return ".";
-    return path.substr(0, pos);
-}
 
 static std::string trim(const std::string& s) {
     size_t b = s.find_first_not_of(" \t\r\n");
@@ -216,7 +213,7 @@ static std::vector<Instance> load_dataset_folder(const std::string& folder) {
         std::vector<std::string> cols = split_csv_line(line);
         if (cols.size() < 4) continue;
 
-        std::unordered_map<std::string, Instance>::iterator it = inst_map.find(cols[0]);
+        auto it = inst_map.find(cols[0]);
         if (it != inst_map.end()) {
             Item item;
             item.index = std::stoi(cols[1]);
@@ -235,45 +232,43 @@ static std::vector<Instance> load_dataset_folder(const std::string& folder) {
 }
 
 int main() {
-
-    std::string exe_dir = get_exe_dir();
-    std::string dataset_root = exe_dir + "/knapsack_dataset_students";
-    if (list_subfolders(dataset_root).empty()) {
-        dataset_root = exe_dir + "/../knapsack_dataset_students";
-    }
-    if (list_subfolders(dataset_root).empty()) {
-        dataset_root = "knapsack_dataset_students";
+    std::string dataset_root = "knapsack_dataset_students";
+    if (!is_directory_path(dataset_root)) {
+        dataset_root = ".";
     }
 
     std::vector<std::string> subfolders = list_subfolders(dataset_root);
     if (subfolders.empty()) {
-        std::cerr << "Error: Cannot find subfolders in '" << dataset_root
-                  << "'. Check the dataset location.\n";
+        std::cerr << "Error: Cannot find dataset subfolders in '" << dataset_root
+                  << "'. Check your working directory.\n";
         return 1;
     }
 
-    std::ofstream csv_out("results_task2b_lowest_weight_first.csv");
-    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,time_us,skipped_mem_cap,selected_items\n";
+    std::ofstream csv_out("results_task3_fractional_greedy2.csv");
+    if (!csv_out.is_open()) {
+        std::cerr << "Error: Could not open 'results_task3_fractional_greedy2.csv' for writing.\n";
+        return 1;
+    }
+
+    csv_out << "folder,instance_id,family,n,capacity,max_profit,total_weight,time_ms,selected_items\n";
 
     for (size_t s = 0; s < subfolders.size(); ++s) {
         std::vector<Instance> instances = load_dataset_folder(subfolders[s]);
         if (instances.empty()) continue;
 
-        std::cout << "=== [Task 2.B LWF Heuristic] Folder: " << get_basename(subfolders[s])
+        std::cout << "=== [Algorithm 7: Fractional Strategy 2 - Lowest Weight] Folder: " << get_basename(subfolders[s])
                   << " (" << instances.size() << " instances) ===\n";
 
         for (size_t i = 0; i < instances.size(); ++i) {
             const Instance& inst = instances[i];
-            DpResult res;
-
-            LowestWeightFirstSolver solver(inst);
-            res = solver.solve();
+            FractionalKnapsackStrategy2Solver solver(inst);
+            FractionalResult res = solver.solve();
 
             if (i < 3) {
                 std::cout << "  " << inst.instance_id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> "
-                          << "profit=" << res.max_profit
+                          << "profit=" << std::fixed << std::setprecision(2) << res.max_profit
                           << ", weight=" << res.total_weight
-                          << ", time=" << res.elapsed_us << " us\n";
+                          << ", time=" << std::setprecision(6) << res.elapsed_ms << " ms\n";
             }
 
             csv_out << get_basename(subfolders[s]) << ","
@@ -281,18 +276,19 @@ int main() {
                     << inst.family << ","
                     << inst.n << ","
                     << inst.capacity << ","
-                    << res.max_profit << ","
-                    << res.total_weight << ","
-                    << res.elapsed_us << ","
-                    << (res.skipped_mem_cap ? 1 : 0) << ",\"";
-            for (size_t k = 0; k < res.selected_item_indices.size(); ++k) {
+                    << std::fixed << std::setprecision(4) << res.max_profit << ","
+                    << std::fixed << std::setprecision(4) << res.total_weight << ","
+                    << std::fixed << std::setprecision(6) << res.elapsed_ms << ",\"";
+            for (size_t k = 0; k < res.selected_items.size(); ++k) {
                 if (k > 0) csv_out << ";";
-                csv_out << res.selected_item_indices[k];
+                csv_out << res.selected_items[k].index << ":"
+                        << std::fixed << std::setprecision(6) << res.selected_items[k].fraction;
             }
             csv_out << "\"\n";
         }
     }
 
-    std::cout << "\nFinished Task 2.B (Lowest Weight First). Saved to results_task2b_lowest_weight_first.csv\n";
+    csv_out.close();
+    std::cout << "\nFinished Algorithm 7 (Strategy 2: Lowest Weight First). Saved to results_task3_fractional_greedy2.csv\n";
     return 0;
 }
