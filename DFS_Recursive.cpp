@@ -1,15 +1,16 @@
 #include <algorithm>
 #include <chrono>
-#include <filesystem>
+#include <dirent.h>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
+#include <utility>
 #include <vector>
 
-namespace fs = std::filesystem;
 using namespace std;
 
 struct Item {
@@ -26,13 +27,23 @@ struct InstanceData {
     int capacity;
     vector<int> weights;
     vector<int> values;
+
+    InstanceData() : n(0), replicate(0), capacity(0) {}
+};
+
+struct DatasetPair {
+    string dir_path;
+    string instances_file;
+    string items_file;
 };
 
 struct AlgoRunResult {
-    bool timed_out = false;
-    long long best_val = 0;
+    bool timed_out;
+    long long best_val;
     vector<int> best_items;
-    double avg_ms = 0.0;
+    double avg_ms;
+
+    AlgoRunResult() : timed_out(false), best_val(0), avg_ms(0.0) {}
 };
 
 // ==========================================
@@ -48,12 +59,14 @@ void dfsRecursiveHelper(
     long long W,
     long long& best_val,
     vector<int>& best_items,
-    const chrono::steady_clock::time_point& deadline,
+    chrono::steady_clock::time_point start_time,
+    double timeout_seconds,
     bool& timed_out
 ) {
     if (timed_out) return;
 
-    if (chrono::steady_clock::now() >= deadline) {
+    double elapsed_sec = chrono::duration<double>(chrono::steady_clock::now() - start_time).count();
+    if (elapsed_sec >= timeout_seconds) {
         timed_out = true;
         return;
     }
@@ -80,7 +93,8 @@ void dfsRecursiveHelper(
             W,
             best_val,
             best_items,
-            deadline,
+            start_time,
+            timeout_seconds,
             timed_out
         );
         chosen.pop_back();
@@ -99,7 +113,8 @@ void dfsRecursiveHelper(
         W,
         best_val,
         best_items,
-        deadline,
+        start_time,
+        timeout_seconds,
         timed_out
     );
 }
@@ -122,11 +137,10 @@ AlgoRunResult runDfsRecursiveWithTimeout(
         bool timed_out = false;
 
         auto start = chrono::steady_clock::now();
-        auto deadline = start + chrono::duration<double>(timeout_seconds);
 
         dfsRecursiveHelper(
             0, 0, 0, chosen, weights, values,
-            static_cast<long long>(W), best_val, best_items, deadline, timed_out
+            static_cast<long long>(W), best_val, best_items, start, timeout_seconds, timed_out
         );
 
         auto end = chrono::steady_clock::now();
@@ -140,7 +154,7 @@ AlgoRunResult runDfsRecursiveWithTimeout(
 
         total_ms += elapsed_ms;
         res.best_val = best_val;
-        res.best_items = move(best_items);
+        res.best_items = best_items;
     }
 
     res.avg_ms = total_ms / repeats;
@@ -148,7 +162,7 @@ AlgoRunResult runDfsRecursiveWithTimeout(
 }
 
 // ==========================================
-// LECTURE DES FICHIERS CSV
+// <dirent.h> & LECTURE DES FICHIERS CSV
 // ==========================================
 string trim(const string& s) {
     size_t start = s.find_first_not_of(" \t\r\n");
@@ -167,9 +181,76 @@ vector<string> splitCsvLine(const string& line) {
     return tokens;
 }
 
-map<string, InstanceData> loadInstancesCsv(const fs::path& inst_path) {
+bool isDirectoryPath(const string& path) {
+    struct stat info;
+    if (stat(path.c_str(), &info) != 0) return false;
+    return (info.st_mode & S_IFDIR) != 0;
+}
+
+bool endsWith(const string& str, const string& suffix) {
+    if (suffix.size() > str.size()) return false;
+    return str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+bool startsWith(const string& str, const string& prefix) {
+    if (prefix.size() > str.size()) return false;
+    return str.compare(0, prefix.size(), prefix) == 0;
+}
+
+string joinPath(const string& dir, const string& name) {
+    if (dir.empty() || dir == ".") return name;
+    char last = dir[dir.size() - 1];
+    if (last == '/' || last == '\\') return dir + name;
+    return dir + "/" + name;
+}
+
+void collectDatasetPairsRecursive(const string& dir_path, vector<DatasetPair>& pairs) {
+    DIR* dir = opendir(dir_path.c_str());
+    if (!dir) return;
+
+    string local_instances;
+    string local_items;
+    vector<string> subdirs;
+
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        string fname = entry->d_name;
+        if (fname == "." || fname == "..") continue;
+
+        string full_path = joinPath(dir_path, fname);
+        if (isDirectoryPath(full_path)) {
+            subdirs.push_back(full_path);
+        } else if (endsWith(fname, ".csv")) {
+            if (startsWith(fname, "instances_")) {
+                local_instances = full_path;
+            } else if (startsWith(fname, "items_")) {
+                local_items = full_path;
+            }
+        }
+    }
+    closedir(dir);
+
+    if (!local_instances.empty() && !local_items.empty()) {
+        DatasetPair dp;
+        dp.dir_path = dir_path;
+        dp.instances_file = local_instances;
+        dp.items_file = local_items;
+        pairs.push_back(dp);
+    }
+
+    sort(subdirs.begin(), subdirs.end());
+    for (size_t i = 0; i < subdirs.size(); ++i) {
+        collectDatasetPairsRecursive(subdirs[i], pairs);
+    }
+}
+
+bool compareItemsByIndex(const Item& a, const Item& b) {
+    return a.item_index < b.item_index;
+}
+
+map<string, InstanceData> loadInstancesCsv(const string& inst_path) {
     map<string, InstanceData> instances;
-    ifstream file(inst_path);
+    ifstream file(inst_path.c_str());
     if (!file.is_open()) {
         cerr << "Erreur d'ouverture : " << inst_path << "\n";
         return instances;
@@ -185,7 +266,7 @@ map<string, InstanceData> loadInstancesCsv(const fs::path& inst_path) {
             continue;
         }
 
-        auto cols = splitCsvLine(line);
+        vector<string> cols = splitCsvLine(line);
         if (cols.size() < 5) continue;
 
         InstanceData inst;
@@ -199,14 +280,14 @@ map<string, InstanceData> loadInstancesCsv(const fs::path& inst_path) {
     return instances;
 }
 
-void attachItemsCsv(const fs::path& items_path, map<string, InstanceData>& instances) {
-    ifstream file(items_path);
+void attachItemsCsv(const string& items_path, map<string, InstanceData>& instances) {
+    ifstream file(items_path.c_str());
     if (!file.is_open()) {
         cerr << "Erreur d'ouverture : " << items_path << "\n";
         return;
     }
 
-    map<string, vector<Item>> grouped_items;
+    map<string, vector<Item> > grouped_items;
     string line;
     bool first_line = true;
     while (getline(file, line)) {
@@ -217,7 +298,7 @@ void attachItemsCsv(const fs::path& items_path, map<string, InstanceData>& insta
             continue;
         }
 
-        auto cols = splitCsvLine(line);
+        vector<string> cols = splitCsvLine(line);
         if (cols.size() < 4) continue;
 
         Item it;
@@ -227,22 +308,22 @@ void attachItemsCsv(const fs::path& items_path, map<string, InstanceData>& insta
         grouped_items[cols[0]].push_back(it);
     }
 
-    for (auto& [inst_id, items] : grouped_items) {
-        auto it_inst = instances.find(inst_id);
-        if (it_inst == instances.end()) continue;
+    for (map<string, vector<Item> >::iterator grp_it = grouped_items.begin();
+         grp_it != grouped_items.end(); ++grp_it) {
+        map<string, InstanceData>::iterator inst_it = instances.find(grp_it->first);
+        if (inst_it == instances.end()) continue;
 
-        sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-            return a.item_index < b.item_index;
-        });
+        vector<Item>& items = grp_it->second;
+        sort(items.begin(), items.end(), compareItemsByIndex);
 
-        it_inst->second.weights.clear();
-        it_inst->second.values.clear();
-        it_inst->second.weights.reserve(items.size());
-        it_inst->second.values.reserve(items.size());
+        inst_it->second.weights.clear();
+        inst_it->second.values.clear();
+        inst_it->second.weights.reserve(items.size());
+        inst_it->second.values.reserve(items.size());
 
-        for (const auto& it : items) {
-            it_inst->second.weights.push_back(it.weight);
-            it_inst->second.values.push_back(it.profit);
+        for (size_t k = 0; k < items.size(); ++k) {
+            inst_it->second.weights.push_back(items[k].weight);
+            inst_it->second.values.push_back(items[k].profit);
         }
     }
 }
@@ -260,59 +341,61 @@ int main() {
     const int REPEATS = 3;
     const double TIMEOUT_SEC = 5.0;
 
-    fs::path instances_file;
-    fs::path items_file;
+    vector<DatasetPair> dataset_pairs;
+    collectDatasetPairsRecursive(".", dataset_pairs);
 
-    for (const auto& entry : fs::directory_iterator(".")) {
-        if (!entry.is_regular_file()) continue;
-        string fname = entry.path().filename().string();
-        if (fname.rfind("instances_", 0) == 0 && entry.path().extension() == ".csv") {
-            instances_file = entry.path();
-        } else if (fname.rfind("items_", 0) == 0 && entry.path().extension() == ".csv") {
-            items_file = entry.path();
-        }
-    }
-
-    if (instances_file.empty() || items_file.empty()) {
-        cerr << "Fichiers instances_*.csv ou items_*.csv introuvables dans le dossier courant.\n";
+    if (dataset_pairs.empty()) {
+        cerr << "Aucun couple instances_*.csv / items_*.csv trouve dans le dossier courant ou ses sous-dossiers.\n";
         return 1;
     }
 
     cout << "[RECURSIVE DFS]\n";
-    cout << "Fichier instances : " << instances_file.filename().string() << "\n";
-    cout << "Fichier items     : " << items_file.filename().string() << "\n\n";
-
-    auto instances = loadInstancesCsv(instances_file);
-    attachItemsCsv(items_file, instances);
+    cout << "Nombre de dossiers/datasets trouves : " << dataset_pairs.size() << "\n\n";
 
     ofstream out_csv("results_dfs_recursive.csv");
-    out_csv << "instance_id,family,n,capacity,best_val,avg_ms,selected_items\n";
+    out_csv << "dataset_dir,instance_id,family,n,capacity,best_val,avg_ms,selected_items\n";
 
-    for (const auto& [id, inst] : instances) {
-        if (inst.weights.empty()) continue;
+    for (size_t d = 0; d < dataset_pairs.size(); ++d) {
+        const DatasetPair& dp = dataset_pairs[d];
+        cout << "--- Dossier : " << dp.dir_path << " ---\n";
+        cout << "Fichier instances : " << dp.instances_file << "\n";
+        cout << "Fichier items     : " << dp.items_file << "\n";
 
-        AlgoRunResult res = runDfsRecursiveWithTimeout(
-            inst.weights, inst.values, inst.capacity, REPEATS, TIMEOUT_SEC
-        );
+        map<string, InstanceData> instances = loadInstancesCsv(dp.instances_file);
+        attachItemsCsv(dp.items_file, instances);
 
-        cout << fixed << setprecision(3);
-        cout << id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> ";
-        if (res.timed_out) {
-            cout << "TIMEOUT\n";
-        } else {
-            cout << "val=" << res.best_val << " (" << res.avg_ms << " ms)\n";
+        for (map<string, InstanceData>::const_iterator it = instances.begin();
+             it != instances.end(); ++it) {
+            const string& id = it->first;
+            const InstanceData& inst = it->second;
+            if (inst.weights.empty()) continue;
+
+            AlgoRunResult res = runDfsRecursiveWithTimeout(
+                inst.weights, inst.values, inst.capacity, REPEATS, TIMEOUT_SEC
+            );
+
+            cout << fixed << setprecision(3);
+            cout << id << " (n=" << inst.n << ", W=" << inst.capacity << ") -> ";
+            if (res.timed_out) {
+                cout << "TIMEOUT\n";
+            } else {
+                cout << "val=" << res.best_val << " (" << res.avg_ms << " ms)\n";
+            }
+
+            out_csv << "\"" << dp.dir_path << "\","
+                    << id << ","
+                    << inst.family << ","
+                    << inst.n << ","
+                    << inst.capacity << ","
+                    << (res.timed_out ? "TIMEOUT" : to_string(res.best_val)) << ","
+                    << (res.timed_out ? "TIMEOUT" : to_string(res.avg_ms)) << ","
+                    << "\"" << (res.timed_out ? "TIMEOUT" : joinItems(res.best_items)) << "\"\n";
         }
-
-        out_csv << id << ","
-                << inst.family << ","
-                << inst.n << ","
-                << inst.capacity << ","
-                << (res.timed_out ? "TIMEOUT" : to_string(res.best_val)) << ","
-                << (res.timed_out ? "TIMEOUT" : to_string(res.avg_ms)) << ","
-                << "\"" << (res.timed_out ? "TIMEOUT" : joinItems(res.best_items)) << "\"\n";
+        cout << "\n";
     }
 
     out_csv.close();
-    cout << "\nResultats enregistres dans results_dfs_recursive.csv\n";
+    cout << "Resultats enregistres dans results_dfs_recursive.csv\n";
     return 0;
 }
+
