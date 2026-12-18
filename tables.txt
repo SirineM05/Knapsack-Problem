@@ -1,0 +1,40 @@
+=== 1. Overall Summary Across All Instances ===
+Total instances evaluated: 15000
+Mean Solution Quality - Strategy 1 (Highest Value): 92.24% (Mean Gap: 7.76%)
+Mean Solution Quality - Strategy 2 (Lowest Weight): 91.50% (Mean Gap: 8.50%)
+Mean Solution Quality - Strategy 3 (Highest Ratio): 100.00% (Always Optimal)
+Instances where Strategy 1 matched Optimal: 6556 / 15000
+Instances where Strategy 2 matched Optimal: 4551 / 15000
+
+=== 2. Performance by Dataset Family ===
+                              qual_s1   qual_s2  qual_s3      t1      t2      t3
+family                                                                          
+almost_equal_weights          99.9791   69.1766    100.0  0.0925  0.3939  0.8761
+greedy_trap                  100.0000   99.8629    100.0  0.1057  0.3331  0.7599
+inverse_strongly_correlated  100.0000   84.9968    100.0  0.0864  0.3442  0.7629
+large_capacity                99.6303   95.8327    100.0  0.1042  0.3669  1.1915
+multiple_optima              100.0000  100.0000    100.0  0.0208  0.2198  0.5373
+small_capacity                53.3652   86.3848    100.0  0.0921  0.3316  0.8097
+strongly_correlated           85.8215  100.0000    100.0  0.0748  0.3539  0.8879
+subset_sum                   100.0000  100.0000    100.0  0.0769  0.3500  0.8504
+uncorrelated                  91.4930   87.2539    100.0  0.1099  0.3841  1.0297
+weakly_correlated             92.1361   91.4777    100.0  0.1003  0.4056  1.0079
+
+=== 3. Performance by Number of Items (n) ===
+       qual_s1  qual_s2  qual_s3      t1      t2      t3
+n                                                       
+10     92.7442  91.4933    100.0  0.0004  0.0018  0.0059
+20     92.7556  91.7289    100.0  0.0006  0.0042  0.0097
+30     92.5241  91.5057    100.0  0.0009  0.0049  0.0120
+50     92.3014  91.5564    100.0  0.0014  0.0082  0.0194
+75     92.3083  91.4003    100.0  0.0022  0.0098  0.0293
+100    91.9862  91.5991    100.0  0.0031  0.0164  0.0391
+150    92.2696  91.5160    100.0  0.0046  0.0194  0.0577
+250    92.2140  91.3704    100.0  0.0078  0.0420  0.1129
+400    92.1683  91.4921    100.0  0.0139  0.0618  0.1825
+650    92.1382  91.4605    100.0  0.0216  0.1110  0.3239
+1000   91.9489  91.4413    100.0  0.0357  0.1442  0.5244
+1600   92.1651  91.4693    100.0  0.0946  0.2093  1.1937
+2500   92.0311  91.4785    100.0  0.1442  0.3781  1.8446
+4000   92.0439  91.4636    100.0  0.2376  2.2835  3.1346
+10000  92.0386  91.5026    100.0  0.7266  1.9302  5.5802
