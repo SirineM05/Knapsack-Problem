@@ -45,9 +45,6 @@ struct FractionalResult {
     FractionalResult() : max_profit(0.0), total_weight(0.0), elapsed_ms(0.0) {}
 };
 
-// ============================================================================
-// Fractional Knapsack - Strategy 3: Highest Value-to-Weight Ratio First
-// ============================================================================
 class FractionalKnapsackStrategy3Solver {
 public:
     explicit FractionalKnapsackStrategy3Solver(const Instance& inst) : inst_(inst) {}
