@@ -53,7 +53,6 @@ public:
 
         std::vector<Item> sorted_items = inst_.items;
 
-        // Strategy 2: Lowest Weight First (tie-breaker: highest profit first)
         std::sort(sorted_items.begin(), sorted_items.end(), [](const Item& a, const Item& b) {
             if (a.weight != b.weight) return a.weight < b.weight;
             return a.profit > b.profit;
